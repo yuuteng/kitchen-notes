@@ -51,10 +51,10 @@ export default function Gallery({ photos, name, page }: { photos: PhotoRef[]; na
             ))}
           </div>
           {/* Arrows are for mouse users; on a phone the strip is swiped. */}
-          <button aria-label="上一张照片" disabled={index === 0} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 disabled:opacity-0 lg:flex">
+          <button aria-label="上一张照片" disabled={index === 0} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 disabled:invisible lg:flex">
             {arrow('M15 5l-7 7 7 7')}
           </button>
-          <button aria-label="下一张照片" disabled={index === photos.length - 1} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 disabled:opacity-0 lg:flex">
+          <button aria-label="下一张照片" disabled={index === photos.length - 1} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 disabled:invisible lg:flex">
             {arrow('M9 5l7 7-7 7')}
           </button>
         </>
