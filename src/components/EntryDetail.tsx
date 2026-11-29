@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { formatDate, photoUrl, type Entry } from '../lib/api';
+import { formatDate, type Entry } from '../lib/api';
 import { EASE } from '../lib/hooks';
+import Gallery from './Gallery';
 
 interface Props {
   entry: Entry;
@@ -33,6 +34,7 @@ export default function EntryDetail({ entry, variant, onEdit, onDelete, onClose 
   }, [entry.id]);
 
   const { ingredients, steps, note, glass, method } = entry.data;
+  const photos = entry.data.photos ?? [];
   const page = variant === 'page';
   const doneCount = ingredients.filter((_, i) => done[i]).length;
   const facts = [glass, method].filter(Boolean);
@@ -79,19 +81,9 @@ export default function EntryDetail({ entry, variant, onEdit, onDelete, onClose 
   return (
     <div className={page ? 'relative flex min-h-0 flex-1 flex-col' : ''}>
       <div className={page ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8' : ''}>
-      {entry.photo && (
-        <motion.img
-          key={entry.photo}
-          src={photoUrl(entry.photo)}
-          alt={`${entry.name}的照片`}
-          initial={{ opacity: 0, scale: 1.1 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.9, ease: EASE }}
-          className={page ? 'h-[380px] w-full object-cover' : 'h-56 w-full rounded-[22px] object-cover'}
-        />
-      )}
+      {photos.length > 0 && <Gallery key={entry.id} photos={photos} name={entry.name} page={page} />}
 
-      <div className={page ? `relative flex flex-col gap-6 px-5 ${entry.photo ? '-mt-9 rounded-t-[34px] border-t border-white/20 bg-[#100d16] pt-7' : 'pt-10'}` : 'flex flex-col gap-5 pt-5'}>
+      <div className={page ? `relative flex flex-col gap-6 px-5 ${photos.length > 0 ? '-mt-9 rounded-t-[34px] border-t border-white/20 bg-[#100d16] pt-7' : 'pt-10'}` : 'flex flex-col gap-5 pt-5'}>
         <motion.div {...stagger(0)} key={`h${entry.id}`}>
           <h2 className={`font-extrabold ${page ? 'text-[32px]' : 'text-[28px]'}`}>{entry.name}</h2>
           <div className="mt-1.5 text-sm text-sub">

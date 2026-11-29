@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { api, emptyData, photoUrl, type Entry, type EntryData, type Kind } from '../lib/api';
+import { api, emptyData, MAX_PHOTOS, photoUrl, type Entry, type EntryData, type Kind, type PhotoRef } from '../lib/api';
 import { compressPhoto, type CompressedPhoto } from '../lib/image';
 import { EASE } from '../lib/hooks';
 
@@ -17,6 +17,14 @@ const COPY = {
   cocktail: { title: '鸡尾酒', name: '酒名', ph: '示例：Negroni。金酒、金巴利、甜味美思各 30 ml，加冰搅拌，倒入古典杯，以橙皮装饰。', item: '材料' },
 };
 
+/** A photo in the editor: one already stored (`saved`) or one picked just now (`fresh`). */
+interface Pic {
+  id: string;
+  url: string;
+  saved?: PhotoRef;
+  fresh?: CompressedPhoto;
+}
+
 const closeIcon = (
   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-width:2.4]">
     <path d="M6 6l12 12M18 6L6 18" />
@@ -30,15 +38,15 @@ export default function EntryEditor({ kind, entry, onClose, onSaved }: Props) {
   const [thinking, setThinking] = useState(false);
   const [name, setName] = useState(entry?.name ?? '');
   const [data, setData] = useState<EntryData>(entry?.data ?? emptyData());
-  const [newPhoto, setNewPhoto] = useState<CompressedPhoto | null>(null);
-  const [preview, setPreview] = useState('');
-  const [keepPhoto, setKeepPhoto] = useState(!!entry?.photo);
+  const [pics, setPics] = useState<Pic[]>(() => (entry?.data.photos ?? []).map((p) => ({ id: p.photo, url: photoUrl(p.thumb), saved: p })));
   const [compressing, setCompressing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
+  // Preview URLs of picked photos, released when the editor closes.
+  const blobUrls = useRef<string[]>([]);
+  useEffect(() => () => blobUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   const organise = async () => {
     setThinking(true);
@@ -55,15 +63,19 @@ export default function EntryEditor({ kind, entry, onClose, onSaved }: Props) {
     }
   };
 
-  const pickPhoto = async (file: File | undefined) => {
-    if (!file) return;
+  const pickPhotos = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
+    const room = MAX_PHOTOS - pics.length;
     setCompressing(true);
-    setError('');
+    setError(files.length > room ? `最多添加 ${MAX_PHOTOS} 张照片，已忽略多出的 ${files.length - room} 张` : '');
     try {
-      const out = await compressPhoto(file);
-      setNewPhoto(out);
-      setPreview(URL.createObjectURL(out.thumb));
-      setKeepPhoto(false);
+      for (const file of files.slice(0, room)) {
+        const fresh = await compressPhoto(file);
+        const url = URL.createObjectURL(fresh.thumb);
+        blobUrls.current.push(url);
+        setPics((p) => [...p, { id: url, url, fresh }]);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -77,11 +89,11 @@ export default function EntryEditor({ kind, entry, onClose, onSaved }: Props) {
     setSaving(true);
     setError('');
     try {
-      // The photo is uploaded only now, so cancelling never leaves an orphan file behind.
-      let photo = keepPhoto ? (entry?.photo ?? null) : null;
-      let thumb = keepPhoto ? (entry?.thumb ?? null) : null;
-      if (newPhoto) ({ photo, thumb } = await api.uploadPhoto(newPhoto.full, newPhoto.thumb));
-      const body = { name: name.trim(), data, photo, thumb };
+      // Photos are uploaded only now, so cancelling never leaves an orphan file behind.
+      // The first photo is the cover.
+      const photos: PhotoRef[] = [];
+      for (const p of pics) photos.push(p.saved ?? (await api.uploadPhoto(p.fresh!.full, p.fresh!.thumb)));
+      const body = { name: name.trim(), data: { ...data, photos } };
       onSaved(entry ? await api.updateEntry(entry.id, body) : await api.createEntry({ kind, ...body }));
     } catch (e) {
       setError((e as Error).message);
@@ -93,11 +105,12 @@ export default function EntryEditor({ kind, entry, onClose, onSaved }: Props) {
     setData((d) => ({ ...d, ingredients: d.ingredients.map((g, j) => (j === i ? { ...g, ...patch } : g)) }));
   const setStep = (i: number, value: string) => setData((d) => ({ ...d, steps: d.steps.map((s, j) => (j === i ? value : s)) }));
 
-  const shownPhoto = preview || (keepPhoto ? photoUrl(entry?.thumb ?? null) : '');
+  const makeCover = (i: number) => setPics((p) => (i === 0 ? p : [p[i], ...p.filter((_, j) => j !== i)]));
+  // Opacity and position only: animating a blur filter stalls phone browsers.
   const rise = (i: number) => ({
-    initial: { opacity: 0, y: 20, filter: 'blur(10px)' },
-    animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-    transition: { duration: 0.5, ease: EASE, delay: Math.min(i * 0.05, 0.6) },
+    initial: { opacity: 0, y: 14 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.35, ease: EASE, delay: Math.min(i * 0.03, 0.3) },
   });
 
   return (
@@ -165,24 +178,44 @@ export default function EntryEditor({ kind, entry, onClose, onSaved }: Props) {
                 <input id="name" className="field !text-2xl !font-extrabold" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
               </motion.div>
 
-              <motion.div {...rise(1)} className="flex items-center gap-3">
-                {shownPhoto && <img src={shownPhoto} alt="已选照片" className="h-20 w-20 rounded-2xl object-cover" />}
-                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickPhoto(e.target.files?.[0])} />
-                <button onClick={() => fileRef.current?.click()} disabled={compressing} className="h-12 flex-1 rounded-2xl border border-dashed border-white/35 text-[15px] text-sub">
-                  {compressing ? '正在处理照片…' : shownPhoto ? '更换照片' : '添加照片（可选）'}
-                </button>
-                {shownPhoto && (
-                  <button
-                    aria-label="移除照片"
-                    onClick={() => {
-                      setNewPhoto(null);
-                      setPreview('');
-                      setKeepPhoto(false);
-                    }}
-                    className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 text-sub"
-                  >
-                    {closeIcon}
+              <motion.div {...rise(1)} className="flex flex-col gap-2">
+                <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => pickPhotos(e.target.files)} />
+                {pics.length === 0 ? (
+                  <button onClick={() => fileRef.current?.click()} disabled={compressing} className="h-12 rounded-2xl border border-dashed border-white/35 text-[15px] text-sub">
+                    {compressing ? '正在处理照片…' : `添加照片（可选，最多 ${MAX_PHOTOS} 张）`}
                   </button>
+                ) : (
+                  <>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-sm font-semibold text-sub">照片</span>
+                      <span className="text-xs text-sub">
+                        {pics.length} / {MAX_PHOTOS}
+                        {pics.length > 1 && ' · 点击照片可设为封面'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {pics.map((p, i) => (
+                        <div key={p.id} className="relative aspect-square">
+                          <button
+                            aria-label={i === 0 ? `第 1 张照片，当前封面` : `将第 ${i + 1} 张照片设为封面`}
+                            onClick={() => makeCover(i)}
+                            className={`block h-full w-full overflow-hidden rounded-2xl border ${i === 0 ? 'border-accent' : 'border-white/20'}`}
+                          >
+                            <img src={p.url} alt={`已选照片 ${i + 1}`} className="h-full w-full object-cover" />
+                          </button>
+                          {i === 0 && <span className="pointer-events-none absolute bottom-1 left-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-bold text-accent-ink">封面</span>}
+                          <button aria-label={`移除第 ${i + 1} 张照片`} onClick={() => setPics((list) => list.filter((x) => x.id !== p.id))} className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/70">
+                            {closeIcon}
+                          </button>
+                        </div>
+                      ))}
+                      {pics.length < MAX_PHOTOS && (
+                        <button aria-label="添加照片" onClick={() => fileRef.current?.click()} disabled={compressing} className="flex aspect-square items-center justify-center rounded-2xl border border-dashed border-white/35 text-[28px] leading-none text-sub">
+                          {compressing ? <span className="text-xs">处理中…</span> : '+'}
+                        </button>
+                      )}
+                    </div>
+                  </>
                 )}
               </motion.div>
 

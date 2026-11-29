@@ -5,7 +5,7 @@ import { EASE } from '../lib/hooks';
 
 const PAD = { l: 46, r: 14, t: 14, b: 30 };
 
-const TARGET: Record<Method, { time: [number, number]; ratio: [number, number] }> = {
+const TARGET: Record<Exclude<Method, 'fruit'>, { time: [number, number]; ratio: [number, number] }> = {
   espresso: { time: [25, 30], ratio: [1.8, 2.2] },
   pourover: { time: [120, 180], ratio: [15, 17] },
 };
@@ -34,13 +34,19 @@ const secs = (v: number, method: Method) => (method === 'pourover' ? `${Math.flo
 interface Props {
   method: Method;
   shots: Shot[];
-  current: { grind: number; time_s: number; ratio: number };
+  /** `mix` is juice per unit of coffee, used by fruit coffee only. */
+  current: { grind: number; time_s: number; ratio: number; mix: number; score: number };
 }
 
-type Tab = 'map' | 'ratio' | 'trend';
+type Tab = 'map' | 'ratio' | 'mix' | 'trend';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'map', label: '研磨 / 时间' },
   { id: 'ratio', label: '粉液比 / 时间' },
+  { id: 'trend', label: '评分趋势' },
+];
+// Fruit coffee has no extraction to dial in: what matters is the mix and how it scored.
+const FRUIT_TABS: { id: Tab; label: string }[] = [
+  { id: 'mix', label: '果汁比例 / 评分' },
   { id: 'trend', label: '评分趋势' },
 ];
 
@@ -58,8 +64,10 @@ function Legend({ items }: { items: [string, string][] }) {
 }
 
 export default function CoffeeCharts({ method, shots, current }: Props) {
-  const [tab, setTab] = useState<Tab>('map');
-  const target = TARGET[method];
+  const [picked, setTab] = useState<Tab>('map');
+  const tabs = method === 'fruit' ? FRUIT_TABS : TABS;
+  const tab = tabs.some((t) => t.id === picked) ? picked : tabs[0].id;
+  const target = TARGET[method === 'fruit' ? 'espresso' : method]; // not drawn for fruit coffee
 
   // Draw at the real pixel size, so text and dots keep one size on every screen.
   const box = useRef<HTMLDivElement>(null);
@@ -82,6 +90,9 @@ export default function CoffeeCharts({ method, shots, current }: Props) {
     .filter((s) => s.time_s !== null && s.dose && s.yield_g !== null)
     .map((s) => ({ id: s.id, time: s.time_s as number, ratio: (s.yield_g as number) / (s.dose as number), taste: s.taste }));
   const trendPts = shots.filter((s) => s.score !== null) as (Shot & { score: number })[];
+  const mixPts = shots
+    .filter((s) => s.yield_g && s.juice_g !== null && s.score !== null)
+    .map((s) => ({ id: s.id, mix: (s.juice_g as number) / (s.yield_g as number), score: s.score as number, taste: s.taste }));
 
   const x = (f: number) => PAD.l + f * PW;
   const y = (f: number) => PAD.t + (1 - f) * PH;
@@ -170,6 +181,42 @@ export default function CoffeeCharts({ method, shots, current }: Props) {
         </motion.g>
       </>
     );
+  } else if (tab === 'mix') {
+    const sx = scale([...mixPts.map((p) => p.mix), current.mix], 2, 0.3, 0.5);
+    const py = (s: number) => y((s - 1) / 9);
+    caption = '横轴为咖啡与果汁的比例（越靠右果汁越多），纵轴为评分，白色圆环为当前配比';
+    legend = [
+      ['#F6F3FA', '偏果味'],
+      ['#FF8A65', '平衡'],
+      ['#6E5750', '偏咖啡'],
+    ];
+    body = (
+      <>
+        {[1, 5, 10].map((s) => (
+          <g key={s}>
+            <line x1={PAD.l} x2={W - PAD.r} y1={py(s)} y2={py(s)} stroke="rgba(255,255,255,.1)" />
+            <text x={PAD.l - 6} y={py(s) + 3} textAnchor="end" fontSize="11" fill="#D2CADC">
+              {s}
+            </text>
+          </g>
+        ))}
+        <text x={PAD.l} y={H - 10} fontSize="11" fill="#D2CADC">
+          1:{fmt(Math.max(sx.lo, 0))}
+        </text>
+        <text x={W - PAD.r} y={H - 10} textAnchor="end" fontSize="11" fill="#D2CADC">
+          1:{fmt(sx.hi)}
+        </text>
+        {mixPts.map((p) => (
+          <motion.circle key={p.id} cx={x(sx.at(p.mix))} cy={py(p.score)} r="6" fill={TASTE_COLOR(p.taste)} stroke={p.taste === null ? '#D2CADC' : 'none'} initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.5, ease: EASE }}>
+            <title>{`咖啡 : 果汁 1:${p.mix.toFixed(1)} · 评分 ${p.score}`}</title>
+          </motion.circle>
+        ))}
+        <motion.g initial={false} animate={{ x: x(sx.at(current.mix)), y: py(current.score) }} transition={{ duration: 0.45, ease: EASE }}>
+          <circle r="10" fill="none" stroke="#FF8A65" strokeWidth="2" className="[animation:ring_1.8s_ease-out_infinite] [transform-box:fill-box] [transform-origin:center]" />
+          <circle r="10" fill="none" stroke="#FFFFFF" strokeWidth="2" />
+        </motion.g>
+      </>
+    );
   } else {
     const n = Math.max(trendPts.length - 1, 1);
     const px = (i: number) => x(trendPts.length === 1 ? 0.5 : i / n);
@@ -207,13 +254,13 @@ export default function CoffeeCharts({ method, shots, current }: Props) {
     );
   }
 
-  const empty = (tab === 'map' && mapPts.length === 0) || (tab === 'ratio' && ratioPts.length === 0) || (tab === 'trend' && trendPts.length === 0);
+  const empty = (tab === 'map' && mapPts.length === 0) || (tab === 'ratio' && ratioPts.length === 0) || (tab === 'mix' && mixPts.length === 0) || (tab === 'trend' && trendPts.length === 0);
 
   return (
     <section className="glass rounded-[26px] p-4 lg:rounded-[30px] lg:p-6">
       <div className="relative flex h-11 rounded-xl bg-black/30 p-[3px]" role="tablist">
-        <motion.div className="absolute bottom-[3px] left-[3px] top-[3px] w-[calc((100%-6px)/3)] rounded-[9px] bg-accent" animate={{ x: `${TABS.findIndex((t) => t.id === tab) * 100}%` }} transition={{ duration: 0.4, ease: EASE }} />
-        {TABS.map((t) => (
+        <motion.div className="absolute bottom-[3px] left-[3px] top-[3px] rounded-[9px] bg-accent" style={{ width: `calc((100% - 6px) / ${tabs.length})` }} animate={{ x: `${tabs.findIndex((t) => t.id === tab) * 100}%` }} transition={{ duration: 0.4, ease: EASE }} />
+        {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`relative flex-1 text-sm font-bold transition-colors duration-300 ${tab === t.id ? 'text-accent-ink' : 'text-sub'}`}>
             {t.label}
           </button>
@@ -223,7 +270,7 @@ export default function CoffeeCharts({ method, shots, current }: Props) {
       <div className="mt-3 flex min-h-5 justify-end">{legend.length > 0 && <Legend items={legend} />}</div>
 
       <div ref={box} className="mt-1 overflow-hidden">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-label={TABS.find((t) => t.id === tab)?.label}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-label={tabs.find((t) => t.id === tab)?.label}>
         <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} stroke="rgba(255,255,255,.22)" />
         <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} stroke="rgba(255,255,255,.22)" />
         {body}

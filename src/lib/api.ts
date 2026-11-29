@@ -1,5 +1,12 @@
 export type Kind = 'recipe' | 'cocktail';
-export type Method = 'espresso' | 'pourover';
+export type Method = 'espresso' | 'pourover' | 'fruit';
+
+export const MAX_PHOTOS = 6;
+
+export interface PhotoRef {
+  photo: string;
+  thumb: string;
+}
 
 export interface Ingredient {
   name: string;
@@ -12,6 +19,8 @@ export interface EntryData {
   note: string;
   glass: string;
   method: string;
+  /** All photos of the entry. The first one is the cover, mirrored in `Entry.photo` / `Entry.thumb`. */
+  photos: PhotoRef[];
 }
 
 export interface Entry {
@@ -38,6 +47,12 @@ export interface Shot {
   score: number | null;
   taste: number | null;
   note: string | null;
+  /** Fruit coffee only; `yield_g` is the coffee amount for that method. */
+  fruit: string;
+  juice_g: number | null;
+  water_g: number | null;
+  syrup_g: number | null;
+  ice_g: number | null;
   created_at: string;
 }
 
@@ -108,12 +123,12 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (init as { raw?: boolean }).raw ? (res as unknown as T) : res.json();
 }
 
-export const emptyData = (): EntryData => ({ ingredients: [], steps: [], note: '', glass: '', method: '' });
+export const emptyData = (): EntryData => ({ ingredients: [], steps: [], note: '', glass: '', method: '', photos: [] });
 
 export const api = {
   listEntries: (kind: Kind) => req<Entry[]>(`entries?kind=${kind}`),
-  createEntry: (e: Pick<Entry, 'kind' | 'name' | 'data' | 'photo' | 'thumb'>) => req<Entry>('entries', { method: 'POST', body: JSON.stringify(e) }),
-  updateEntry: (id: number, e: Pick<Entry, 'name' | 'data' | 'photo' | 'thumb'>) => req<Entry>(`entries/${id}`, { method: 'PUT', body: JSON.stringify(e) }),
+  createEntry: (e: Pick<Entry, 'kind' | 'name' | 'data'>) => req<Entry>('entries', { method: 'POST', body: JSON.stringify(e) }),
+  updateEntry: (id: number, e: Pick<Entry, 'name' | 'data'>) => req<Entry>(`entries/${id}`, { method: 'PUT', body: JSON.stringify(e) }),
   deleteEntry: (id: number) => req<{ ok: true }>(`entries/${id}`, { method: 'DELETE' }),
 
   listShots: () => req<Shot[]>('shots'),
