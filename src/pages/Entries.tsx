@@ -13,6 +13,8 @@ const COPY = {
   cocktail: { title: '调酒', unit: '款配方', all: '全部配方', search: '搜索酒名或材料', empty: '暂无配方。点击下方“+”添加，可粘贴文字并由 AI 自动整理。' },
 };
 
+const GRID = 'grid grid-cols-2 gap-3 xl:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] lg:gap-[18px]';
+
 export default function Entries({ kind }: { kind: Kind }) {
   const copy = COPY[kind];
   const desktop = useIsDesktop();
@@ -104,9 +106,9 @@ export default function Entries({ kind }: { kind: Kind }) {
         )}
 
         {!items && !error && (
-          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-[18px]">
+          <div className={`mt-6 ${GRID}`}>
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="skeleton h-[190px] rounded-[26px]" />
+              <div key={i} className="skeleton aspect-[4/5] rounded-[26px]" />
             ))}
           </div>
         )}
@@ -122,7 +124,7 @@ export default function Entries({ kind }: { kind: Kind }) {
 
         {items && items.length > 0 && filtered.length === 0 && <p className="mt-8 text-base text-sub">未找到与“{q.trim()}”相关的结果。</p>}
 
-        <div className="mt-4 grid grid-cols-2 gap-3 lg:mt-6 lg:grid-cols-3 lg:gap-[18px]">
+        <div className={`mt-4 lg:mt-6 ${GRID}`}>
           {filtered.map((entry, i) => {
             const active = desktop && selected?.id === entry.id;
             return (
@@ -137,7 +139,7 @@ export default function Entries({ kind }: { kind: Kind }) {
                 className="block text-left text-ink"
               >
                 <span
-                  className={`relative block h-[190px] w-full overflow-hidden rounded-[26px] border bg-card transition-[border-color,box-shadow] duration-300 ${
+                  className={`relative block aspect-[4/5] w-full overflow-hidden rounded-[26px] border bg-card transition-[border-color,box-shadow] duration-300 ${
                     active ? 'border-accent shadow-[0_0_30px_rgba(255,138,101,.45)]' : 'border-white/15 shadow-[0_22px_44px_-18px_rgba(0,0,0,.7),inset_0_1px_0_rgba(255,255,255,.28)]'
                   }`}
                 >
