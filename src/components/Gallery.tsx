@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { photoUrl, type PhotoRef } from '../lib/api';
+import Lightbox from './Lightbox';
 
 const arrow = (d: string) => (
   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2.4]">
@@ -7,10 +9,11 @@ const arrow = (d: string) => (
   </svg>
 );
 
-/** The photos of an entry: swipe on a phone, arrows with a mouse. One photo is shown plain. */
+/** The photos of an entry: swipe on a phone, arrows with a mouse, tap to view full screen. */
 export default function Gallery({ photos, name, page }: { photos: PhotoRef[]; name: string; page: boolean }) {
   const strip = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const [zoom, setZoom] = useState<number | null>(null);
   const many = photos.length > 1;
 
   const onScroll = () => {
@@ -21,6 +24,11 @@ export default function Gallery({ photos, name, page }: { photos: PhotoRef[]; na
     const el = strip.current;
     if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
   };
+  const closeZoom = (i: number) => {
+    setZoom(null);
+    const el = strip.current;
+    if (el) el.scrollLeft = i * el.clientWidth;
+  };
 
   // The phone page lays its content card over the bottom of the photo, so controls sit above that overlap.
   const low = page ? 'bottom-12' : 'bottom-3';
@@ -29,14 +37,9 @@ export default function Gallery({ photos, name, page }: { photos: PhotoRef[]; na
     <div className={`relative ${page ? '' : 'overflow-hidden rounded-[22px]'}`}>
       <div ref={strip} onScroll={onScroll} className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {photos.map((p, i) => (
-          <img
-            key={p.photo}
-            src={photoUrl(p.photo)}
-            alt={many ? `${name}的照片，第 ${i + 1} 张，共 ${photos.length} 张` : `${name}的照片`}
-            loading={i === 0 ? 'eager' : 'lazy'}
-            draggable={false}
-            className={`w-full shrink-0 snap-center object-cover ${page ? 'h-[380px]' : 'h-56'}`}
-          />
+          <button key={p.photo} aria-label={many ? `查看大图，第 ${i + 1} 张，共 ${photos.length} 张` : '查看大图'} onClick={() => setZoom(i)} className="block w-full shrink-0 cursor-zoom-in snap-center border-0 bg-transparent p-0">
+            <img src={photoUrl(p.photo)} alt={`${name}的照片`} loading={i === 0 ? 'eager' : 'lazy'} draggable={false} className={`w-full object-cover ${page ? 'h-[380px]' : 'h-56'}`} />
+          </button>
         ))}
       </div>
 
@@ -59,6 +62,8 @@ export default function Gallery({ photos, name, page }: { photos: PhotoRef[]; na
           </button>
         </>
       )}
+
+      <AnimatePresence>{zoom !== null && <Lightbox photos={photos} name={name} start={zoom} onClose={closeZoom} />}</AnimatePresence>
     </div>
   );
 }
